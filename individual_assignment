@@ -1,0 +1,120 @@
+
+#include <stdio.h>
+#include <unistd.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <string.h>
+#include <signal.h>
+
+// handle bila user tekan Ctrl+C
+void handleInterrupt(int sig) {
+    (void)sig;
+
+    const char msg[] = "\nCtrl+C Detected! Jgn kacau woi :(.\n";
+
+    write(STDOUT_FILENO, msg, sizeof(msg) - 1);
+    _exit(0);
+}
+
+int main(void) {
+    pid_t processID;
+    int pipeFD[2];
+    char parentMsg[200]; // msg dari parent
+    char childMsg[200];  // msg yg child terima
+    ssize_t msgSize;
+    int status;
+
+    // register signal handler
+    if (signal(SIGINT, handleInterrupt) == SIG_ERR) {
+        perror("signal");
+        return 1;
+    }
+
+    // create pipe utk communication
+    if (pipe(pipeFD) == -1) {
+        perror("pipe");
+        return 1;
+    }
+
+    printf("Sila bercakap ya anak dan ibu bapa!\n\n");
+    fflush(stdout);
+
+    processID = fork();
+
+    if (processID == 0) {
+        // process utk child
+        signal(SIGINT, SIG_DFL);
+        close(pipeFD[1]);
+
+        // baca msg dari parent
+        msgSize = read(pipeFD[0], childMsg, sizeof(childMsg) - 1);
+
+        if (msgSize >= 0) {
+            childMsg[msgSize] = '\0';
+
+            printf("\nChild PID: %d\n", getpid());
+            printf("Child received: %s\n", childMsg);
+        }
+        else {
+            perror("read");
+            close(pipeFD[0]);
+            return 1;
+        }
+
+        close(pipeFD[0]);
+    }
+    else if (processID > 0) {
+        // process utk parent
+        close(pipeFD[0]);
+
+        printf("Parent PID: %d\n", getpid());
+        printf("Enter message utk anak :) : ");
+        fflush(stdout);
+
+        // get msg yg user type
+        if (fgets(parentMsg, sizeof(parentMsg), stdin) == NULL) {
+            printf("\nUnable to receive input.\n");
+            close(pipeFD[1]);
+            wait(NULL);
+            return 1;
+        }
+
+        //utk buang newline dari input
+        parentMsg[strcspn(parentMsg, "\n")] = '\0';
+
+        printf("Parent sent: %s\n", parentMsg);
+        fflush(stdout);
+
+        // hantar msg ke child melalui pipe
+        if (write(pipeFD[1], parentMsg, strlen(parentMsg)) == -1) {
+            perror("write");
+            close(pipeFD[1]);
+            wait(NULL);
+            return 1;
+        }
+
+        close(pipeFD[1]);
+
+        // tunggu child siap  task
+        if (wait(&status) == -1) {
+            perror("wait");
+            return 1;
+        }
+
+        if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+            printf("\nProgram completed.\n");
+        }
+        else {
+            printf("\nChild process terminated unexpectedly.\n");
+            return 1;
+        }
+    }
+    else {
+        perror("fork");
+        close(pipeFD[0]);
+        close(pipeFD[1]);
+        return 1;
+    }
+
+    return 0;
+}
