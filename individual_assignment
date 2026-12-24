@@ -85,7 +85,7 @@ int main(void) {
         printf("Parent sent: %s\n", parentMsg);
         fflush(stdout);
 
-        // hantar msg ke child melalui pipe
+        // hantar msg ke child lalu pipe
         if (write(pipeFD[1], parentMsg, strlen(parentMsg)) == -1) {
             perror("write");
             close(pipeFD[1]);
@@ -95,7 +95,7 @@ int main(void) {
 
         close(pipeFD[1]);
 
-        // tunggu child siap  task
+        // tunggu child siap task
         if (wait(&status) == -1) {
             perror("wait");
             return 1;
